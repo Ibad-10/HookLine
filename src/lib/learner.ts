@@ -27,13 +27,13 @@ export async function signedIn(): Promise<boolean> {
   return Boolean((await auth()).userId);
 }
 
-// Admins are listed by email in ADMIN_EMAILS (comma-separated).
+// Admins are listed by email in ADMIN_EMAILS (comma-separated). Only an address the user has proved is theirs counts.
 export async function isAdmin(): Promise<boolean> {
   const { userId } = await auth();
   if (!userId) return false;
   const u = await currentUser();
   const allowed = (process.env.ADMIN_EMAILS ?? "").toLowerCase().split(",").map((e) => e.trim()).filter(Boolean);
-  return Boolean(u?.emailAddresses.some((e) => allowed.includes(e.emailAddress.toLowerCase())));
+  return Boolean(u?.emailAddresses.some((e) => e.verification?.status === "verified" && allowed.includes(e.emailAddress.toLowerCase())));
 }
 
 export async function getLearner(id: string) {
