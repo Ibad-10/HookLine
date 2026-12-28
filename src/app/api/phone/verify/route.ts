@@ -59,16 +59,28 @@ export async function POST(req: Request) {
   const { code } = (await req.json().catch(() => ({}))) as { code?: string };
 
   if (!code) {
-    const last = (await db().execute({ sql: "SELECT expires_at FROM phone_codes WHERE learner_id = ?", args: [id] })).rows[0];
-    if (last && Number(last.expires_at) - 9 * 60_000 > Date.now()) return Response.json({ error: "Wait a minute before asking for another code." }, { status: 429 });
-    const res = await twilio("Verifications", { To: prefs.phone.number, Channel: "sms" });
-    if (res.ok) {
-      await db().execute({
-        sql: "INSERT OR REPLACE INTO phone_codes (learner_id, number, hash, expires_at, tries) VALUES (?, ?, '', ?, 0)",
-        args: [id, prefs.phone.number, Date.now() + 10 * 60_000],
-      });
-      return Response.json({ sent: true });
+    const last = (await db().execute({ sql: "SELECT number, hash, expires_at, tries FROM phone_codes WHERE learner_id = ?", args: [id] })).rows[0];
+    // Start the one-minute wait before texting, in one statement, so requests sent together only text once.
+    const now = Date.now();
+    const slot = await db().execute({
+      sql: `INSERT INTO phone_codes (learner_id, number, hash, expires_at, tries) VALUES (?, ?, '', ?, 0)
+        ON CONFLICT (learner_id) DO UPDATE SET number = excluded.number, hash = '', expires_at = excluded.expires_at, tries = 0
+        WHERE phone_codes.expires_at <= ?`,
+      args: [id, prefs.phone.number, now + 10 * 60_000, now + 9 * 60_000],
+    });
+    if (slot.rowsAffected !== 1) return Response.json({ error: "Wait a minute before asking for another code." }, { status: 429 });
+    // Nothing was sent: put back whatever was there, so an earlier code still works.
+    const release = () => db().execute(last
+      ? { sql: "UPDATE phone_codes SET number = ?, hash = ?, expires_at = ?, tries = ? WHERE learner_id = ?", args: [last.number, last.hash, last.expires_at, last.tries, id] }
+      : { sql: "DELETE FROM phone_codes WHERE learner_id = ?", args: [id] });
+    // Texts go to a number nobody has confirmed yet: at most 3 a day per number and 50 a day overall.
+    const okToText = (await allow("code-sms", prefs.phone.number.replace(/\D/g, ""), 3, 86_400_000)) && (await allow("code-sms-all", "all", 50, 86_400_000));
+    if (!okToText) {
+      await release();
+      return Response.json({ error: "Too many codes for today. Please try again tomorrow." }, { status: 429 });
     }
+    const res = await twilio("Verifications", { To: prefs.phone.number, Channel: "sms" });
+    if (res.ok) return Response.json({ sent: true });
     const j = await res.json().catch(() => ({}));
     console.error("phone verify: text failed, trying a voice code", res.status, j.code, j.message);
     // Text refused (e.g. a trial account's tester list): ring the number instead and read our
@@ -83,6 +95,7 @@ export async function POST(req: Request) {
       });
       return Response.json({ sent: true, by: "call" });
     }
+    await release();
     return Response.json({ error: `The code couldn't be sent: ${j.message ?? res.status}` }, { status: 502 });
   }
 

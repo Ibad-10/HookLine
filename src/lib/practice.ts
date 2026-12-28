@@ -15,19 +15,15 @@ export async function contactPrefs(learnerId: string): Promise<Stored> {
 // One real call or email per channel every 5 minutes per learner.
 export const GAP_MS = 5 * 60_000;
 
-export async function recentlySent(learnerId: string, channel: string, now = Date.now()): Promise<boolean> {
-  const r = await db().execute({
-    sql: "SELECT 1 FROM practice_sends WHERE learner_id = ? AND channel = ? AND sent_at > ? LIMIT 1",
-    args: [learnerId, channel, now - GAP_MS],
-  });
-  return Boolean(r.rows[0]);
-}
-
-export async function recordSend(learnerId: string, channel: string, scenario: string): Promise<string> {
+// Takes the slot in one statement, before any paid work, so requests sent together can't share it.
+// Null means the last send was too recent. A failed send keeps its slot: the paid writing already ran.
+export async function reserveSend(learnerId: string, channel: string): Promise<string | null> {
   const id = randomUUID();
-  await db().execute({
-    sql: "INSERT INTO practice_sends (id, learner_id, channel, scenario, sent_at) VALUES (?, ?, ?, ?, ?)",
-    args: [id, learnerId, channel, scenario, Date.now()],
+  const now = Date.now();
+  const r = await db().execute({
+    sql: `INSERT INTO practice_sends (id, learner_id, channel, sent_at) SELECT ?, ?, ?, ?
+      WHERE NOT EXISTS (SELECT 1 FROM practice_sends WHERE learner_id = ? AND channel = ? AND sent_at > ?)`,
+    args: [id, learnerId, channel, now, learnerId, channel, now - GAP_MS],
   });
-  return id;
+  return r.rowsAffected === 1 ? id : null;
 }

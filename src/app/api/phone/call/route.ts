@@ -10,8 +10,9 @@ import { suggestCalls } from "@/lib/call/suggest";
 import { allSkills, requireLearner } from "@/lib/learner";
 import { writeCall } from "@/lib/tasks/caller";
 import { briefForWeakSpot, weakestTricks } from "@/lib/weakest";
+import { db } from "@/lib/db";
 import { callToken } from "@/lib/phone";
-import { contactPrefs, PUBLIC_URL, recentlySent, recordSend } from "@/lib/practice";
+import { contactPrefs, PUBLIC_URL, reserveSend } from "@/lib/practice";
 
 export async function POST() {
   const id = await requireLearner({ signedIn: true });
@@ -21,13 +22,14 @@ export async function POST() {
   const prefs = await contactPrefs(id);
   if (!prefs.phone.on || !prefs.phone.number) return Response.json({ error: "Turn on practice calls and save your number first." }, { status: 400 });
   if (!prefs.phone.verified) return Response.json({ error: "Confirm your number with the text code first." }, { status: 400 });
-  if (await recentlySent(id, "phone")) return Response.json({ error: "One practice call every 5 minutes, please." }, { status: 429 });
+  const sendId = await reserveSend(id, "phone");
+  if (!sendId) return Response.json({ error: "One practice call every 5 minutes, please." }, { status: 429 });
 
   // A call written from the learner's weak spots; if that fails, the best-matching recorded call.
   const skills = await allSkills(id);
   const written = await writeCall(await briefForWeakSpot(skills), weakestTricks(skills), id);
   const scenario = written?.id ?? suggestCalls(Object.values(SCENARIOS), skills)[0].sc.id;
-  await recordSend(id, "phone", scenario);
+  await db().execute({ sql: "UPDATE practice_sends SET scenario = ? WHERE id = ?", args: [scenario, sendId] });
 
   // Preferred: ElevenLabs places the call itself from the Twilio number imported there, with the
   // Hookline voice agent (live listening, interruptions). Its brain is /api/agent/llm.

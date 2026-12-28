@@ -5,7 +5,7 @@ import { currentUser } from "@clerk/nextjs/server";
 import { allSkills, requireLearner } from "@/lib/learner";
 import { briefForWeakSpot } from "@/lib/weakest";
 import { db } from "@/lib/db";
-import { contactPrefs, PUBLIC_URL, recentlySent, recordSend } from "@/lib/practice";
+import { contactPrefs, PUBLIC_URL, reserveSend } from "@/lib/practice";
 import { renderEmail } from "@/lib/emailLayouts";
 import { writeEmail, type Email } from "@/lib/tasks/mailer";
 
@@ -31,17 +31,17 @@ export async function POST() {
   if (!key) return Response.json({ error: "Email practice isn't set up yet." }, { status: 503 });
   const prefs = await contactPrefs(id);
   if (!prefs.email.on) return Response.json({ error: "Turn on practice emails first." }, { status: 400 });
-  if (await recentlySent(id, "email")) return Response.json({ error: "One practice email every 5 minutes, please." }, { status: 429 });
   const to = (await currentUser())?.primaryEmailAddress?.emailAddress;
   if (!to) return Response.json({ error: "Your account has no email address." }, { status: 400 });
+  const sendId = await reserveSend(id, "email");
+  if (!sendId) return Response.json({ error: "One practice email every 5 minutes, please." }, { status: 429 });
 
   const used = (await db().execute({ sql: "SELECT detail FROM practice_sends WHERE learner_id = ? AND channel = 'email' AND detail IS NOT NULL ORDER BY sent_at DESC LIMIT 20", args: [id] }))
     .rows.map((r) => (JSON.parse(String(r.detail)) as { subject: string }).subject);
   const brief = await briefForWeakSpot(await allSkills(id)); // aimed at the learner's weakest scam types
   const mail = (await writeEmail(brief, used, `mailer-${id}`)) ?? FALLBACK;
 
-  const sendId = await recordSend(id, "email", brief.category);
-  await db().execute({ sql: "UPDATE practice_sends SET detail = ? WHERE id = ?", args: [JSON.stringify({ brand: mail.brand, subject: mail.subject, flags: mail.flags }), sendId] });
+  await db().execute({ sql: "UPDATE practice_sends SET scenario = ?, detail = ? WHERE id = ?", args: [brief.category, JSON.stringify({ brand: mail.brand, subject: mail.subject, flags: mail.flags }), sendId] });
   const link = `${PUBLIC_URL()}/practice/${sendId}`;
   const html = renderEmail(mail, link);
 
