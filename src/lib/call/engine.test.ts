@@ -43,6 +43,11 @@ test("applyIntent follows a coach decision", () => {
   expect(applyIntent(startCall(sc), sc, "comply").node).toBe("verify");
 });
 
+test("a reply that arrives after hanging up does not restart the call", () => {
+  const ended = applyIntent(startCall(sc), sc, "hang_up");
+  for (const intent of ["comply", "refuse", "stall"] as const) expect(coachTurn(ended, sc, { intent, say: "Hello?" })).toBe(ended);
+});
+
 test("matcher basics", () => {
   expect(matchIntent("no thanks, I'll call my bank myself")).toBe("refuse");
   expect(matchIntent("yes")).toBe("comply");

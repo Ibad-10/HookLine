@@ -35,6 +35,36 @@ test("password phrase", () => {
   expect(r.masked).not.toContain("fluffy");
 });
 
+test("naming the secret in a refusal or a question is not giving it away", () => {
+  for (const t of [
+    "No, I'm not giving you my password",
+    "I'm not telling you my PIN",
+    "Why do you need my password?",
+    "why do you need my PIN?",
+    "my password is private",
+    "is there something wrong with my password",
+  ]) for (const ask of [null, "password"] as const) {
+    if (ask && t.startsWith("my password") || ask && t.startsWith("is there")) continue; // a statement on that step still counts as an answer
+    expect(gate(t, ask).stop, `${t} / ${ask}`).toBe(false);
+  }
+});
+
+test("saying the secret still stops the call and is hidden", () => {
+  for (const t of [
+    "my password is rover",
+    "my password's rover",
+    "password: rover",
+    "no wait, the password I use is rover",
+    "the password for my account is rover",
+    "the password, it's rover",
+    "my PIN number is, um, rover",
+  ]) {
+    const r = gate(t, null);
+    expect(r.stop, t).toBe(true);
+    expect(r.masked, t).not.toContain("rover");
+  }
+});
+
 test("context rule after the caller asks for a secret", () => {
   expect(gate("it's bluebird", "password").stop).toBe(true);
   expect(gate("who is calling?", "password").stop).toBe(false);

@@ -37,6 +37,10 @@ export function migrate(): Promise<void> {
     .then(() => db().execute("CREATE UNIQUE INDEX IF NOT EXISTS learners_clerk ON learners (clerk_user_id)"))
     .then(() => db().execute("ALTER TABLE learners ADD COLUMN contact_prefs TEXT").catch(() => undefined))
     .then(() => db().execute("ALTER TABLE practice_sends ADD COLUMN detail TEXT").catch(() => undefined))
-    .then(() => undefined);
+    .then(() => undefined)
+    .catch((e) => {
+      migrated = null; // a brief database outage must not break this server for good: the next request tries again
+      throw e;
+    });
   return migrated;
 }

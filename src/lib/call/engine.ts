@@ -63,6 +63,7 @@ const question = (line: string) => line.match(/[^.?!]*\?\s*$/)?.[0].trim() ?? ""
 // this step (up to twice in a row, then it moves on as a pushy caller would). Agreeing or
 // refusing moves the call to its next scripted step.
 export function coachTurn(s: CallState, sc: Scenario, move: { intent: Intent; say?: string }): CallState {
+  if (s.outcome) return s; // the learner hung up while the caller was thinking: a late reply can't restart the call
   const sinceLine = s.transcript.length - 1 - [...s.transcript].reverse().findIndex((t) => t.who === "caller" && t.node);
   const answers = s.transcript.slice(sinceLine + 1).filter((t) => t.who === "caller").length;
   // No words came back (the model failed): don't skip ahead; the caller asks again.

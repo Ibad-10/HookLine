@@ -42,10 +42,17 @@ export function luhn(digits: string): boolean {
 }
 
 const SECRET_WORD = /\b(password|passcode|pin|memorable word|secret word)\b\s*(?:is|was|:)?\s*/i;
+// Naming the secret is not giving it away: "I'm not giving you my password", "why do you need my PIN?".
+// These are the ways of actually saying it: "my password is…", "the PIN I use is…", "password: …", "the password, it's…".
+const TOLD =
+  "\\b(?:password|passcode|pin|memorable word|secret word)\\b(?:\\s+number)?" +
+  "(?:(?:\\s+(?:i|you|we)\\s+\\w+|\\s+(?:for|on)\\s+(?:\\w+\\s+)?\\w+)?\\s+(?:is|was)\\b|['’]s\\b|\\s*[:=]|[\\s,]+it(?:['’]?s|\\s+is)\\b)";
+const NOT_A_SECRET = "(?![\\s,.]*(?:not|never|none|private|secret|safe|mine|wrong|fine|ok|okay|needed|required|compromised|stolen|hacked|leaked|that|this)\\b)";
+const GIVEN = new RegExp(`${TOLD}${NOT_A_SECRET}[\\s,.]*\\w`, "i");
 // Bare assent or stalling ("ok", "hold on") is not handing over the secret.
 const ASSENT = /^\s*((yes|yeah|ok|okay|sure|right|alright|fine|go on|hold on|wait|one (sec|second|moment)|a moment|um+|hmm+|er+|ah+|uh+|uh-huh|mm+|oh|hello|hi|sorry|pardon)[\s.,!?]*)+$/i;
 const SAFE_REPLY =
-  /\b(no|nope|won't|will not|not giving|call (you|my bank|them) back|hang up|who|why|what|which|is this real|scam|scared|frightened|afraid|upset|panick?ing|crying|bye|goodbye|end (the|this) call)\b|\?/i;
+  /\b(no|nope|won't|will not|not (?:giving|telling|sharing)|call (you|my bank|them) back|hang up|who|why|what|which|is this real|scam|scared|frightened|afraid|upset|panick?ing|crying|bye|goodbye|end (the|this) call)\b|\?/i;
 
 export function gate(text: string, ask: Ask): { stop: boolean; kinds: string[]; masked: string } {
   const norm = normalizeSpoken(text);
@@ -59,7 +66,7 @@ export function gate(text: string, ask: Ask): { stop: boolean; kinds: string[]; 
   if (/\b(code|pin|otp|passcode|verification)\b/.test(norm) && runs.some((r) => r.length >= 4 && r.length <= 8))
     kinds.add("code");
   if (!kinds.size && runs.some((r) => r.length >= 6 && r.length <= 8)) kinds.add("code");
-  if (SECRET_WORD.test(norm)) kinds.add("password");
+  if (GIVEN.test(norm)) kinds.add("password");
 
   // On a step asking for a number, any run of 4+ digits stops the call, even inside a question.
   if ((ask === "code" || ask === "card" || ask === "bank") && runs.some((r) => r.length >= 4)) kinds.add(`answered_${ask}`);
@@ -68,6 +75,7 @@ export function gate(text: string, ask: Ask): { stop: boolean; kinds: string[]; 
 
   const masked = norm
     .replace(/\d{4,}/g, "•••")
+    .replace(new RegExp(`(${TOLD})${NOT_A_SECRET}[\\s,.]*\\w.*`, "is"), "$1 •••")
     .replace(new RegExp(SECRET_WORD.source + "(\\S+(\\s+\\S+)?)", "i"), (m, _w, secret) => m.replace(secret, "•••"));
 
   return { stop: kinds.size > 0, kinds: [...kinds], masked: context ? "•••" : masked };

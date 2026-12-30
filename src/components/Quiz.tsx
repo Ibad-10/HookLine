@@ -55,6 +55,7 @@ export default function Quiz({
   const [tapped, setTapped] = useState<Set<number>>(new Set());
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [score, setScore] = useState(0);
   const [inARow, setInARow] = useState(0);
   const reduce = useReducedMotion();
@@ -78,10 +79,13 @@ export default function Quiz({
   const check = useCallback(async () => {
     if (!item || !q || !ready || busy) return;
     setBusy(true);
+    setFailed(false);
     const spans = [...tapped].map((k) => parts[k]?.text).filter(Boolean);
     const body = { lessonId: item.lessonId, q: item.q, choice: choice ?? undefined, spans, last: i === total - 1 };
     try {
-      const r: Result = await (await fetch("/api/answer", { method: "POST", body: JSON.stringify(body) })).json();
+      const res = await fetch("/api/answer", { method: "POST", body: JSON.stringify(body) });
+      if (!res.ok) throw new Error(`answer ${res.status}`);
+      const r: Result = await res.json();
       setResult(r);
       window.dispatchEvent(slyEvent(r.ok ? "right" : "wrong"));
       if (r.ok) {
@@ -92,6 +96,8 @@ export default function Quiz({
         setInARow(0);
         playWrong();
       }
+    } catch {
+      setFailed(true); // not marked, so not wrong: the question stays open
     } finally {
       setBusy(false);
     }
@@ -107,8 +113,12 @@ export default function Quiz({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return;
-      if (e.key === "Enter") (card || result ? next() : check());
+      const at = e.target instanceof Element ? e.target : null;
+      if (e.defaultPrevented || at?.closest("input, textarea, select, [contenteditable]")) return; // typing, e.g. to Sly
+      if (e.key === "Enter") {
+        if (!at?.closest("a, button")) (card || result ? next() : check()); // a focused button does its own job
+        return;
+      }
       const n = Number(e.key);
       if (!result && q && q.kind !== "red_flags" && n >= 1 && n <= (q.kind === "mc" ? q.options!.length : 2)) setChoice(n - 1);
     };
@@ -254,6 +264,7 @@ export default function Quiz({
               <p className="mt-2"><span className="font-bold">In real life:</span> {q.safe_action}</p>
             </div>
           )}
+          {failed && !result && <p role="alert" className="mb-3 font-bold text-alarm">We couldn&apos;t check that answer. Please try again.</p>}
           <button
             type="button"
             disabled={!card && !result && (!ready || busy)}
