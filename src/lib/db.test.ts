@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { db, migrate } from "./db";
 
 test("migrate creates tables and is idempotent", async () => {
@@ -10,4 +10,12 @@ test("migrate creates tables and is idempotent", async () => {
   });
   const r = await db().execute("SELECT nickname FROM learners WHERE id = 'l1'");
   expect(r.rows[0].nickname).toBe("Sam");
+});
+
+test("a failed migration is tried again on the next request", async () => {
+  vi.resetModules();
+  const fresh = await import("./db");
+  vi.spyOn(fresh.db(), "batch").mockRejectedValueOnce(new Error("timeout"));
+  await expect(fresh.migrate()).rejects.toThrow("timeout");
+  await expect(fresh.migrate()).resolves.toBeUndefined();
 });
