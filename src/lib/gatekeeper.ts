@@ -41,18 +41,28 @@ export function luhn(digits: string): boolean {
   return digits.length >= 13 && sum % 10 === 0;
 }
 
-const SECRET_WORD = /\b(password|passcode|pin|memorable word|secret word)\b\s*(?:is|was|:)?\s*/i;
-// Naming the secret is not giving it away: "I'm not giving you my password", "why do you need my PIN?".
-// These are the ways of actually saying it: "my password is…", "the PIN I use is…", "password: …", "the password, it's…".
-const TOLD =
-  "\\b(?:password|passcode|pin|memorable word|secret word)\\b(?:\\s+number)?" +
-  "(?:(?:\\s+(?:i|you|we)\\s+\\w+|\\s+(?:for|on)\\s+(?:\\w+\\s+)?\\w+)?\\s+(?:is|was)\\b|['’]s\\b|\\s*[:=]|[\\s,]+it(?:['’]?s|\\s+is)\\b)";
-const NOT_A_SECRET = "(?![\\s,.]*(?:not|never|none|private|secret|safe|mine|wrong|fine|ok|okay|needed|required|compromised|stolen|hacked|leaked|that|this)\\b)";
-const GIVEN = new RegExp(`${TOLD}${NOT_A_SECRET}[\\s,.]*\\w`, "i");
+const SECRET_WORD = /\b(?:password|passcode|pin|memorable word|secret word)\b(?:\s+number)?/g;
+// Mentioning the secret counts as giving it away, unless it is plainly a refusal or a question:
+// "I'm not giving you my password", "why do you need my PIN?", "my password is private".
+const CUE =
+  /\b(?:not|never|won['’]?t|can['’]?t|cannot|don['’]?t|didn['’]?t|shouldn['’]?t|wouldn['’]?t|no way|why|what|who|how|where|which|is there|is it|are you|do you|did you|can you|do i|should i)\b/;
+const KEEPING = "(?:private|secret|personal|mine)\\b(?=\\s*(?:$|[.,!?;]|and\\b|to\\b|so\\b))|none of\\b|not (?:for|something|your|any|going)\\b";
+const KEPT = new RegExp(`^\\s*(?:is|['’]s|stays)\\s+(?:${KEEPING})`);
+// After a refusal or a question, only these may follow the word; anything else could be the secret itself.
+const HARMLESS = /^\s*(?:$|[.,!?;]|(?:for|to|at|or|and|so|if|because|over|on|when|please|now|with|anyway|again|is|it['’]?s)\b)/;
+const TOLD = new RegExp(`(?:\\b(?:is|was|its|it['’]s)\\b|[:=](?!//))(?!\\s*(?:${KEEPING}|it\\b|this (?:a|real|really|some|the)\\b))`);
+
+function gaveSecret(norm: string): boolean {
+  return [...norm.matchAll(SECRET_WORD)].some((m) => {
+    const before = norm.slice(0, m.index).split(/[.,!?;:\n]/).pop()!;
+    const after = norm.slice(m.index + m[0].length);
+    return !KEPT.test(after) && !(CUE.test(before) && HARMLESS.test(after) && !TOLD.test(after));
+  });
+}
 // Bare assent or stalling ("ok", "hold on") is not handing over the secret.
 const ASSENT = /^\s*((yes|yeah|ok|okay|sure|right|alright|fine|go on|hold on|wait|one (sec|second|moment)|a moment|um+|hmm+|er+|ah+|uh+|uh-huh|mm+|oh|hello|hi|sorry|pardon)[\s.,!?]*)+$/i;
 const SAFE_REPLY =
-  /\b(no|nope|won't|will not|not (?:giving|telling|sharing)|call (you|my bank|them) back|hang up|who|why|what|which|is this real|scam|scared|frightened|afraid|upset|panick?ing|crying|bye|goodbye|end (the|this) call)\b|\?/i;
+  /\b(no|nope|won['’]?t|will not|not (?:giving|telling|sharing)|call (you|my bank|them) back|hang up|who|why|what|which|is this real|private|scam|scared|frightened|afraid|upset|panick?ing|crying|bye|goodbye|end (the|this) call)\b|\?/i;
 
 export function gate(text: string, ask: Ask): { stop: boolean; kinds: string[]; masked: string } {
   const norm = normalizeSpoken(text);
@@ -66,17 +76,16 @@ export function gate(text: string, ask: Ask): { stop: boolean; kinds: string[]; 
   if (/\b(code|pin|otp|passcode|verification)\b/.test(norm) && runs.some((r) => r.length >= 4 && r.length <= 8))
     kinds.add("code");
   if (!kinds.size && runs.some((r) => r.length >= 6 && r.length <= 8)) kinds.add("code");
-  if (GIVEN.test(norm)) kinds.add("password");
+  if (gaveSecret(norm)) kinds.add("password");
 
   // On a step asking for a number, any run of 4+ digits stops the call, even inside a question.
   if ((ask === "code" || ask === "card" || ask === "bank") && runs.some((r) => r.length >= 4)) kinds.add(`answered_${ask}`);
   const context = ask !== null && ask !== "money" && !SAFE_REPLY.test(text) && !ASSENT.test(text);
   if (context) kinds.add(`answered_${ask}`);
 
-  const masked = norm
-    .replace(/\d{4,}/g, "•••")
-    .replace(new RegExp(`(${TOLD})${NOT_A_SECRET}[\\s,.]*\\w.*`, "is"), "$1 •••")
-    .replace(new RegExp(SECRET_WORD.source + "(\\S+(\\s+\\S+)?)", "i"), (m, _w, secret) => m.replace(secret, "•••"));
+  let masked = norm.replace(/\d{4,}/g, "•••");
+  // Hide what follows the secret word, up to the end of the sentence. A link stays: Sly needs it to judge a pasted message.
+  if (kinds.has("password")) masked = masked.replace(new RegExp(`(${SECRET_WORD.source})[\\s,:;?]*(?:(?!https?:)[^.!?\\n])+`, "g"), "$1 ••• ").trim();
 
   return { stop: kinds.size > 0, kinds: [...kinds], masked: context ? "•••" : masked };
 }

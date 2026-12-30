@@ -116,7 +116,8 @@ export default function Quiz({
       const at = e.target instanceof Element ? e.target : null;
       if (e.defaultPrevented || at?.closest("input, textarea, select, [contenteditable]")) return; // typing, e.g. to Sly
       if (e.key === "Enter") {
-        if (!at?.closest("a, button")) (card || result ? next() : check()); // a focused button does its own job
+        const picked = !result && q && q.kind !== "red_flags" && at?.closest('button[aria-pressed="true"]'); // clicked an answer, then Enter
+        if (picked || !at?.closest("a, button")) (card || result ? next() : check()); // a focused button does its own job
         return;
       }
       const n = Number(e.key);

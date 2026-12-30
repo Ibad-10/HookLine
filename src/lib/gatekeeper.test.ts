@@ -38,14 +38,17 @@ test("password phrase", () => {
 test("naming the secret in a refusal or a question is not giving it away", () => {
   for (const t of [
     "No, I'm not giving you my password",
-    "I'm not telling you my PIN",
+    "I'm not telling you my PIN, sorry about that",
+    "I won’t share my password with anyone",
     "Why do you need my password?",
-    "why do you need my PIN?",
+    "why do you need my PIN number for this",
+    "what do you want my password for, is this a scam?",
     "my password is private",
-    "is there something wrong with my password",
+    "no, my password is private and it's staying that way",
   ]) for (const ask of [null, "password"] as const) {
-    if (ask && t.startsWith("my password") || ask && t.startsWith("is there")) continue; // a statement on that step still counts as an answer
-    expect(gate(t, ask).stop, `${t} / ${ask}`).toBe(false);
+    const r = gate(t, ask);
+    expect(r.stop, `${t} / ${ask}`).toBe(false);
+    expect(r.masked, t).toBe(t.toLowerCase());
   }
 });
 
@@ -54,15 +57,30 @@ test("saying the secret still stops the call and is hidden", () => {
     "my password is rover",
     "my password's rover",
     "password: rover",
+    "password rover",
+    "my password um rover",
+    "my password, um, it's rover",
+    "the password? it's rover",
+    "my password is this: rover",
+    "no wait, my password, um, it's rover",
     "no wait, the password I use is rover",
-    "the password for my account is rover",
-    "the password, it's rover",
+    "I don't know, my password um rover",
+    "are you ready my password rover",
+    "what I use is my password rover",
+    "I'm not sure my password is rover",
     "my PIN number is, um, rover",
-  ]) {
-    const r = gate(t, null);
+    "why do you need my password? my password is rover",
+  ]) for (const ask of [null, "password"] as const) {
+    const r = gate(t, ask);
     expect(r.stop, t).toBe(true);
     expect(r.masked, t).not.toContain("rover");
   }
+});
+
+test("a pasted scam message keeps its link and question when it mentions a password", () => {
+  const r = gate("I got this: Your Netflix password is about to expire. Click http://bit.ly/x to renew. Is it a scam?", null);
+  expect(r.masked).toContain("click http://bit.ly/x to renew. is it a scam?");
+  expect(gate("Reset your password at http://bit.ly/x today", null).masked).toContain("http://bit.ly/x");
 });
 
 test("context rule after the caller asks for a secret", () => {
